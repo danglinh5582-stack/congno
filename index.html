@@ -119,6 +119,25 @@ input, select {
     font-size: 16px;
 }
 
+
+/* Nút + cửa sổ cập nhật dữ liệu từ Excel */
+.upd-open {
+    font-size: 18px; padding: 10px 18px; border: 0; border-radius: 8px;
+    background: #0f4c81; color: #fff; cursor: pointer; white-space: nowrap; min-width: 0;
+}
+.upd-box .upd-sec { border: 1px solid #d5dde6; border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
+.upd-box .upd-sec h3 { margin: 0 0 6px; font-size: 24px; color: #0f4c81; }
+.upd-box .upd-sec input[type=file] { font-size: 18px; width: 100%; max-width: 100%; padding: 6px 0; }
+.upd-box .upd-msg { font-size: 20px; line-height: 1.5; margin: 8px 0; min-height: 30px; }
+.upd-box .upd-msg.ok { color: #1a7f37; }
+.upd-box .upd-msg.err { color: #c62828; }
+.upd-box .upd-msg.info { color: #555; }
+.upd-box button { font-size: 20px; padding: 10px 18px; border: 0; border-radius: 8px; cursor: pointer; background: #0f4c81; color: #fff; min-width: 0; }
+.upd-box button.sec { background: #e8eef5; color: #0f4c81; }
+.upd-box button:disabled { opacity: .45; cursor: not-allowed; }
+.upd-box .upd-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.upd-box .upd-note { font-size: 18px; color: #666; line-height: 1.5; }
+
 /* ================= THỐNG KÊ ================= */
 
 .stats {
@@ -795,10 +814,7 @@ button.cap-btn { border: 0; font-family: inherit; }
                     Chỉ khách có nợ quá hạn
                 </label>
 
-                <label class="check-filter file-pick">
-                    Chọn file Excel:
-                    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
-                </label>
+                <button type="button" class="upd-open" id="updOpen">📥 Cập nhật dữ liệu</button>
             </div>
         </div>
 
@@ -867,6 +883,34 @@ button.cap-btn { border: 0; font-family: inherit; }
     <!-- BẢNG GỌN CHO ĐIỆN THOẠI -->
     <div class="mobile-list" id="mobileList"></div>
 
+</div>
+
+<!-- CẬP NHẬT DỮ LIỆU TỪ EXCEL / GOOGLE SHEET -->
+<div class="modal" id="updModal">
+    <div class="modal-content upd-box">
+        <span class="close" onclick="closeUpd()">×</span>
+        <h2>Cập nhật dữ liệu</h2>
+        <p class="upd-note">Chọn file Excel để xem trước ngay trên trang. Bấm <b>Lưu lên Google Sheet</b> để ghi đè dữ liệu cũ (bản cũ được sao lưu tự động).</p>
+
+        <div class="upd-sec">
+            <h3>1. File CONGNO</h3>
+            <input type="file" id="updFileCn" accept=".xlsx,.xls,.csv">
+            <div class="upd-msg info" id="updMsgCn">Chưa chọn file.</div>
+            <div class="upd-row"><button type="button" id="updSaveCn" disabled>Lưu lên Google Sheet</button></div>
+        </div>
+
+        <div class="upd-sec">
+            <h3>2. File Chi tiết công nợ phải thu</h3>
+            <input type="file" id="updFileDt" accept=".xlsx,.xls,.csv">
+            <div class="upd-msg info" id="updMsgDt">Chưa chọn file.</div>
+            <div class="upd-row"><button type="button" id="updSaveDt" disabled>Lưu lên Google Sheet</button></div>
+        </div>
+
+        <div class="upd-row">
+            <button type="button" class="sec" id="updReload">🔄 Tải lại từ Google Sheet</button>
+        </div>
+        <p class="upd-note">Lưu ý: Google cập nhật link xuất bản chậm tối đa vài phút. Sau khi lưu, nếu tải lại trang mà vẫn thấy số cũ thì chờ một lúc rồi bấm "Tải lại từ Google Sheet".</p>
+    </div>
 </div>
 
 <!-- CHI TIẾT KHÁCH HÀNG -->
@@ -1245,44 +1289,28 @@ function ingest(rows) {
     updateStickyOffset();
 }
 
-document.getElementById("fileInput").addEventListener("change", e => {
-    const f = e.target.files[0];
-    if (!f) return;
-
-    if (/\.csv$/i.test(f.name)) {
-        f.text().then(t => ingest(csvToRows(t)));
-        return;
-    }
-
-    f.arrayBuffer().then(buf => {
-        try {
-            const wb = XLSX.read(buf, { type: "array" });
-            const ws = wb.Sheets[wb.SheetNames[0]];
-            ingest(XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false }));
-        } catch (err) {
-            alert("Không đọc được file Excel: " + err.message);
-        }
-    });
-});
-
 // ================= ĐỌC DỮ LIỆU TỪ GOOGLE SHEET CÔNG NỢ =================
 
-fetch(CONGNO_SHEET_URL + '&t=' + Date.now(), { cache: 'no-store' })
-.then(r => {
-    if (!r.ok) {
-        throw new Error('Không tải được dữ liệu công nợ từ Google Sheet');
-    }
-    return r.text();
-})
-.then(text => {
-    ingest(csvToRows(text));
-})
-.catch(error => {
-    document.getElementById("dataBody").innerHTML =
-        `<tr><td colspan="10" style="text-align:center;color:red">
-        Lỗi tải dữ liệu: ${error.message}
-        </td></tr>`;
-});
+function loadCongnoFromSheet() {
+    return fetch(CONGNO_SHEET_URL + '&t=' + Date.now(), { cache: 'no-store' })
+    .then(r => {
+        if (!r.ok) {
+            throw new Error('Không tải được dữ liệu công nợ từ Google Sheet');
+        }
+        return r.text();
+    })
+    .then(text => {
+        ingest(csvToRows(text));
+    })
+    .catch(error => {
+        document.getElementById("dataBody").innerHTML =
+            `<tr><td colspan="10" style="text-align:center;color:red">
+            Lỗi tải dữ liệu: ${error.message}
+            </td></tr>`;
+        throw error;
+    });
+}
+loadCongnoFromSheet().catch(() => {});
 
 // ================= TẠO DANH SÁCH NVKD =================
 
@@ -1654,7 +1682,10 @@ function isNvkdCollected(desc, general) {
 // ---------- Đọc file chi tiết công nợ ----------
 
 function parseDetail(text) {
-    const lines = csvToRows(text);
+    return parseDetailRows(csvToRows(text));
+}
+
+function parseDetailRows(lines) {
     const head = (lines[0] || []).map(s => String(s).trim());
     const ix = (name, def) => { const i = head.indexOf(name); return i >= 0 ? i : def; };
 
@@ -3866,6 +3897,193 @@ byId("cpCrop").addEventListener("change", () => {
 });
 byId("cpEnh").addEventListener("change", () => capReprocessAll(false));
 
+
+// ================= CẬP NHẬT DỮ LIỆU: EXCEL -> XEM TRƯỚC -> LƯU GOOGLE SHEET =================
+
+const UPD = { cn: null, dt: null };   // dữ liệu đã chuẩn hóa, chờ lưu
+
+function openUpd() { byId("updModal").style.display = "block"; }
+function closeUpd() { byId("updModal").style.display = "none"; }
+byId("updOpen").addEventListener("click", openUpd);
+byId("updModal").addEventListener("click", function (e) { if (e.target === this) closeUpd(); });
+
+function updMsg(id, text, cls) {
+    const el = byId(id);
+    el.textContent = text;
+    el.className = "upd-msg " + (cls || "info");
+}
+
+// Ngày Excel -> dd/mm/yyyy (cộng 12h để tránh lệch múi giờ)
+function updDateStr(d) {
+    const x = new Date(d.getTime() + 12 * 3600 * 1000);
+    return pad2(x.getUTCDate()) + "/" + pad2(x.getUTCMonth() + 1) + "/" + x.getUTCFullYear();
+}
+
+function updText(v) {
+    if (v instanceof Date) return updDateStr(v);
+    if (typeof v === "number") return String(v);
+    return String(v == null ? "" : v).trim();
+}
+
+function updNum(v) {
+    return typeof v === "number" ? v : toNumber(v);
+}
+
+function updVnNum(v, dec) {
+    const n = updNum(v);
+    if (n === 0 && (v === "" || v == null)) return "";
+    return n.toLocaleString("de-DE", { minimumFractionDigits: dec, maximumFractionDigits: dec === 0 ? 2 : dec });
+}
+
+function updReadFile(file, wantedSheet) {
+    if (/\.csv$/i.test(file.name)) return file.text().then(t => csvToRows(t));
+    return file.arrayBuffer().then(buf => {
+        const wb = XLSX.read(buf, { type: "array", cellDates: true });
+        const name = wb.SheetNames.find(n => normKey(n).replace(/\s+/g, "") === wantedSheet) || wb.SheetNames[0];
+        return XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "", raw: true });
+    });
+}
+
+function updFindHeader(rows, test) {
+    for (let i = 0; i < Math.min(rows.length, 10); i++) {
+        if (rows[i].some(c => test(updText(c)))) return i;
+    }
+    return -1;
+}
+
+function updPrepCongno(rows) {
+    const h = updFindHeader(rows, t => /^m[ãa] kh$/i.test(t) || /^m\? kh$/i.test(t));
+    const out = [];
+    rows.slice(h + 1).forEach(c => {
+        const code = updText(c[0]), name = updText(c[1]);
+        if (!name || /tổng cộng/i.test(name)) return;
+        let phone = updText(c[3]);
+        if (/^\d{9}$/.test(phone)) phone = "0" + phone;       // Excel làm mất số 0 đầu
+        out.push([
+            code, name, updText(c[2]), phone, updText(c[4]),
+            updNum(c[5]), updNum(c[6]), updNum(c[7]), updNum(c[8]), updNum(c[9]),
+            updText(c[10]), updText(c[11])
+        ]);
+    });
+    if (!out.length) throw new Error("Không thấy dòng khách hàng nào. Đây có đúng là file CONGNO không (dòng 1 là tiêu đề, cột A là Mã KH)?");
+    return out;
+}
+
+function updPrepDetail(rows) {
+    const h = updFindHeader(rows, t => normKey(t) === "mã khách hàng");
+    if (h < 0) throw new Error("Không thấy cột \"Mã khách hàng\". Đây có đúng là file Chi tiết công nợ phải thu không?");
+    const W = 19;
+    const out = [];
+    rows.slice(h).forEach((c, idx) => {
+        if (!c.some(x => updText(x) !== "")) return;
+        const r = [];
+        for (let i = 0; i < W; i++) {
+            const v = c[i];
+            if (idx === 0) r.push(updText(v));
+            else if (typeof v === "number" && i >= 9 && i <= 12) r.push(updVnNum(v, 0));
+            else if (typeof v === "number" && (i === 16 || i === 17)) r.push(updVnNum(v, 2));
+            else r.push(updText(v));
+        }
+        out.push(r);
+    });
+    if (out.length < 2) throw new Error("File không có dòng dữ liệu nào.");
+    return out;
+}
+
+// ---- Chọn file CONGNO ----
+byId("updFileCn").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    UPD.cn = null; byId("updSaveCn").disabled = true;
+    if (!f) return;
+    updMsg("updMsgCn", "Đang đọc file...", "info");
+    try {
+        const data = updPrepCongno(await updReadFile(f, "congno"));
+        // giữ lại link biên bản / VAT đang hiển thị (cột M, N, O) theo Mã KH để xem trước
+        const keep = new Map(allData.map(r => [normKey(r.ma), r]));
+        ingest(data.map(r => {
+            const o = keep.get(normKey(r[0]));
+            return r.concat([o ? o.bbky : "", o ? o.vat : "", o ? o.hdvat : ""]);
+        }));
+        UPD.cn = data;
+        byId("updSaveCn").disabled = false;
+        updMsg("updMsgCn", "Đã đọc " + data.length + " khách hàng và hiển thị trên trang. Chưa lưu lên Google Sheet.", "info");
+    } catch (err) {
+        updMsg("updMsgCn", "Lỗi: " + err.message, "err");
+    }
+});
+
+// ---- Chọn file Chi tiết công nợ ----
+byId("updFileDt").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    UPD.dt = null; byId("updSaveDt").disabled = true;
+    if (!f) return;
+    updMsg("updMsgDt", "Đang đọc file...", "info");
+    try {
+        const data = updPrepDetail(await updReadFile(f, "chitietcongnophaithu"));
+        detailIndex = parseDetailRows(data);
+        if (reconState.cust && byId("dcModal").style.display === "block") refreshRecon();
+        UPD.dt = data;
+        byId("updSaveDt").disabled = false;
+        updMsg("updMsgDt", "Đã đọc " + (data.length - 1) + " dòng chi tiết. Chưa lưu lên Google Sheet.", "info");
+    } catch (err) {
+        updMsg("updMsgDt", "Lỗi: " + err.message, "err");
+    }
+});
+
+// ---- Lưu lên Google Sheet ----
+async function updSave(kind, data, btnId, msgId) {
+    const btn = byId(btnId);
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = "Đang lưu...";
+    updMsg(msgId, "Đang ghi " + data.length + " dòng lên Google Sheet, vui lòng không đóng trang...", "info");
+    try {
+        let res;
+        try {
+            res = await fetch(UPLOAD_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ action: "saveSheet", kind: kind, rows: data })
+            });
+        } catch (e) {
+            throw new Error("Không kết nối được máy chủ. Kiểm tra mạng rồi bấm lưu lại.");
+        }
+        let j;
+        try { j = await res.json(); }
+        catch (e) { throw new Error("Máy chủ trả về dữ liệu không đúng. Kiểm tra đã triển khai lại Apps Script bản mới chưa."); }
+        if (!j.ok) throw new Error(j.error || "Lưu thất bại");
+        const t = new Date();
+        updMsg(msgId, "✓ Đã lưu " + j.rows + " dòng lúc " + pad2(t.getHours()) + ":" + pad2(t.getMinutes()) +
+            ". Bản cũ được sao lưu ở tab " + j.backup + ".", "ok");
+        showToast("Đã lưu " + j.rows + " dòng lên Google Sheet.");
+    } catch (err) {
+        updMsg(msgId, "Lỗi: " + err.message, "err");
+        btn.disabled = false;
+    }
+    btn.textContent = old;
+}
+
+byId("updSaveCn").addEventListener("click", () => UPD.cn && updSave("congno", UPD.cn, "updSaveCn", "updMsgCn"));
+byId("updSaveDt").addEventListener("click", () => UPD.dt && updSave("chitietcongnophaithu", UPD.dt, "updSaveDt", "updMsgDt"));
+
+// ---- Tải lại từ Google Sheet ----
+byId("updReload").addEventListener("click", async () => {
+    const b = byId("updReload");
+    b.disabled = true;
+    try {
+        detailIndex = null;
+        await loadCongnoFromSheet();
+        UPD.cn = UPD.dt = null;
+        byId("updSaveCn").disabled = byId("updSaveDt").disabled = true;
+        byId("updFileCn").value = byId("updFileDt").value = "";
+        updMsg("updMsgCn", "Đã tải lại dữ liệu từ Google Sheet.", "ok");
+        updMsg("updMsgDt", "Dữ liệu chi tiết sẽ tự tải lại từ Google Sheet khi mở đối chiếu.", "info");
+    } catch (e) {
+        updMsg("updMsgCn", "Lỗi: " + e.message, "err");
+    }
+    b.disabled = false;
+});
+
 // ================= ĐÓNG CHI TIẾT =================
 
 function closeModal() {
@@ -3884,6 +4102,7 @@ document.addEventListener("keydown", function(e) {
         else if (byId("cpEditModal").style.display === "block") byId("cpEditModal").style.display = "none";
         else if (byId("cpModal").style.display === "block") closeCapture();
         else if (byId("dcModal").style.display === "block") closeRecon();
+        else if (byId("updModal").style.display === "block") closeUpd();
         else closeModal();
     }
 });
