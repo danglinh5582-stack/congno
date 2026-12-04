@@ -1942,15 +1942,23 @@ function loadDirectorSign() {
     }
     return directorSignPromise;
 }
-// Vẽ SAU CÙNG, đè lên đường kẻ và chữ của biên bản (multiply: nội dung bên dưới vẫn đọc được).
-// cellRight, cellTop: mép phải và mép trên của ô tiêu đề "Giám đốc".
-function drawDirectorSign(ctx, layers, cellRight, cellTop) {
+// Khoá kích thước thật: đường kính con dấu tròn = 36mm trên giấy A4 in ở tỷ lệ 100%.
+// Không phụ thuộc chiều cao ô ký, độ rộng cột hay số dòng hàng.
+const PDF_MARGIN_MM = 6;                        // lề trái/phải của ảnh trang trong PDF
+const STAMP_DIAMETER_MM = 36;
+const STAMP_SRC_GEOM = { w: 800, d: 299.05, cx: 252.6, cy: 152.0 };  // đo trên ảnh dấu (px)
+// Vẽ SAU CÙNG, đè lên đường kẻ và chữ (multiply: nội dung bên dưới vẫn đọc được).
+// pageW: bề rộng trang (đơn vị vẽ), tương ứng (210 - 2 * lề) mm khi in; cellTop: mép trên hàng tiêu đề ký.
+function drawDirectorSign(ctx, layers, pageW, cellTop) {
     if (!layers) return;
-    const w = 310, h = w * layers[0].height / layers[0].width;
-    const x = cellRight - w - 4, y = cellTop + 24;
+    const unitsPerMm = pageW / (210 - 2 * PDF_MARGIN_MM);
+    const k = STAMP_DIAMETER_MM * unitsPerMm / STAMP_SRC_GEOM.d;     // một tỷ lệ duy nhất cho cả dấu và chữ ký
+    const w = STAMP_SRC_GEOM.w * k, h = w * layers[0].height / layers[0].width;
+    const x = pageW - w - 2;                                         // nét ký dài sát mép phải trang
+    const y = cellTop + 4 + STAMP_DIAMETER_MM * unitsPerMm / 2 - STAMP_SRC_GEOM.cy * k;
     ctx.save();
     ctx.globalCompositeOperation = "multiply";
-    layers.forEach(im => ctx.drawImage(im, x, y, w, h));   // con dấu trước, chữ ký sau
+    layers.forEach(im => ctx.drawImage(im, x, y, w, h));   // con dấu trước, chữ ký sau, cùng khung
     ctx.restore();
 }
 
@@ -2056,7 +2064,7 @@ async function drawRecon(d, custName) {
     const footerNotesH = 26 + (note1Lines.length + note2Lines.length) * 22;
     const tailH = sigHeaderH + sigSpaceH + summaryBelowSigH + 12 + noteBoxH + 14 + footerNotesH;
 
-    const H = hdrTop + hdrH + 14 + custH + 6 + 30 + headH + rows.reduce((s, r) => s + r.h, 0) + totalH + 20 + 68 + tailH + 24;
+    const H = hdrTop + hdrH + 14 + custH + 6 + 30 + headH + rows.reduce((s, r) => s + r.h, 0) + totalH + 20 + 68 + tailH + 24 + (signImg ? 48 : 0);
 
     const cv = document.createElement("canvas");
     cv.width = W * SCALE;
@@ -2153,10 +2161,10 @@ async function drawRecon(d, custName) {
 
     // --- Đuôi biên bản: 4 cột chữ ký + Tính đến ngày + Số tiền bằng chữ + Ghi chú + Lưu ý ---
     const sigCols = [
-        { title: "Xác nhận của Khách hàng", w: 270 },
-        { title: "Nhân viên kinh doanh", w: 240 },
-        { title: "Kế toán bán hàng", w: 220 },
-        { title: "Giám đốc", w: tableW - (270 + 240 + 220) }
+        { title: "Xác nhận của Khách hàng", w: 235 },
+        { title: "Nhân viên kinh doanh", w: 215 },
+        { title: "Kế toán bán hàng", w: 180 },
+        { title: "Giám đốc", w: tableW - (235 + 215 + 180) }
     ];
     let sx = M;
     ctx.strokeStyle = "#666";
@@ -2173,7 +2181,7 @@ async function drawRecon(d, custName) {
     text("Tính đến ngày", M + 10, sigBottomY + 14, f(18, false, true), "left");
     text(printDate, M + 165, sigBottomY + 14, f(18, false, true), "left");
 
-    const wordsLines = wrap(amountWordsLine, f(18, false, true), tableW - 20);
+    const wordsLines = wrap(amountWordsLine, f(18, false, true), signImg ? 520 : tableW - 20);
     wordsLines.forEach((wl, idx) => {
         text(wl, M + 10, sigBottomY + 38 + idx * 22, f(18, false, true), "left");
     });
@@ -2207,7 +2215,7 @@ async function drawRecon(d, custName) {
         fy += 22;
     });
 
-    drawDirectorSign(ctx, signImg, W - M, sigBottomY - sigSpaceH - sigHeaderH);
+    drawDirectorSign(ctx, signImg, W, sigBottomY - sigSpaceH - sigHeaderH);
 
     return cv;
 }
@@ -2312,7 +2320,7 @@ async function drawReconPages(d, custName, custMa) {
     const noteFont = f(16.5, true, true);
     const note1Lines = wrap(noteLine1, noteFont, tableW - 8);
     const note2Lines = wrap(noteLine2, noteFont, tableW - 8);
-    const wordsLines = wrap(amountWordsLine, f(18, false, true), tableW - 20);
+    const wordsLines = wrap(amountWordsLine, f(18, false, true), signImg ? 520 : tableW - 20);
 
     const sigHeaderH = 34, sigSpaceH = 115, noteBoxH = 105;
     const belowSigH = Math.max(54, 24 + wordsLines.length * 22 + 10);
@@ -2430,10 +2438,10 @@ async function drawReconPages(d, custName, custMa) {
 
         const drawSign = sy => {
             const sigCols = [
-                { title: "Xác nhận của Khách hàng", w: 270 },
-                { title: "Nhân viên kinh doanh", w: 240 },
-                { title: "Kế toán bán hàng", w: 220 },
-                { title: "Giám đốc", w: tableW - (270 + 240 + 220) }
+                { title: "Xác nhận của Khách hàng", w: 235 },
+                { title: "Nhân viên kinh doanh", w: 215 },
+                { title: "Kế toán bán hàng", w: 180 },
+                { title: "Giám đốc", w: tableW - (235 + 215 + 180) }
             ];
             let sx = M;
             ctx.strokeStyle = "#666"; ctx.lineWidth = 1; ctx.setLineDash([]);
@@ -2471,7 +2479,7 @@ async function drawReconPages(d, custName, custMa) {
             note1Lines.forEach(nl => { text(nl, M, fy, noteFont, "left"); fy += 22; });
             note2Lines.forEach(nl => { text(nl, M, fy, noteFont, "left"); fy += 22; });
 
-            drawDirectorSign(ctx, signImg, W - M, sy);
+            drawDirectorSign(ctx, signImg, W, sy);
         };
 
         pages[pi].forEach(({ it, y: iy }) => {
@@ -2537,7 +2545,7 @@ async function exportReconPdf() {
 
         const pageW = pdf.internal.pageSize.getWidth();
         const pageH = pdf.internal.pageSize.getHeight();
-        const marginX = 6;
+        const marginX = PDF_MARGIN_MM;
         const imgW = pageW - marginX * 2;
         const imgH = imgW * canvases[0].height / canvases[0].width;
         const y = Math.max(0, (pageH - imgH) / 2);
